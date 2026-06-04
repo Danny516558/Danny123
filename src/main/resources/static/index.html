@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>二手物品交易平台后台管理系统</title>
+    <!-- 引入 Element Plus 样式 -->
+    <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css">
+    <!-- 引入 Tailwind CSS 快速布局 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #f3f4f6;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        }
+        .el-header {
+            background-color: #ffffff;
+            box-shadow: 0 1px 4px rgba(0,21,41,.08);
+        }
+        .carousel-image {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        .goods-image {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            border-radius: 8px;
+        }
+    </style>
+</head>
+<body>
+<div id="app">
+    <!-- ================= 登录 / 注册 页面 ================= -->
+    <div v-if="!isLoggedIn" class="min-h-screen flex items-center justify-center bg-slate-100">
+        <el-card class="w-full max-w-md shadow-lg" style="border-radius: 12px;">
+            <div class="text-center mb-8">
+                <h1 class="text-2xl font-bold text-slate-800">二手物品交易管理平台</h1>
+                <p class="text-slate-400 mt-2">{{ isRegisterMode ? '欢迎注册您的新账号' : '请登录以管理您的平台' }}</p>
+            </div>
+
+            <el-form :model="loginForm" label-position="top">
+                <el-form-item label="用户名">
+                    <el-input v-model="loginForm.username" placeholder="请输入用户名" size="large"></el-input>
+                </el-form-item>
+                <el-form-item label="密码">
+                    <el-input v-model="loginForm.password" type="password" placeholder="请输入密码" size="large" show-password></el-input>
+                </el-form-item>
+
+                <div class="mt-6">
+                    <el-button v-if="!isRegisterMode" type="primary" class="w-full" size="large" @click="handleLogin">立即登录</el-button>
+                    <el-button v-else type="success" class="w-full" size="large" @click="handleRegister">提交注册</el-button>
+                </div>
+            </el-form>
+
+            <div class="text-center mt-6 text-sm">
+                <span class="text-slate-500">{{ isRegisterMode ? '已有账号？' : '还没有账号？' }}</span>
+                <el-link type="primary" @click="isRegisterMode = !isRegisterMode">
+                    {{ isRegisterMode ? '去登录' : '立即注册' }}
+                </el-link>
+            </div>
+        </el-card>
+    </div>
+
+    <!-- ================= 后台管理主布局 ================= -->
+    <el-container v-else class="min-h-screen">
+        <!-- 侧边栏 -->
+        <el-aside width="240px" class="bg-slate-900 text-white flex flex-col justify-between">
+            <div>
+                <div class="p-5 text-center font-bold text-lg border-b border-slate-800 tracking-wider">
+                    二手交易管理后台
+                </div>
+                <el-menu
+                        background-color="#0f172a"
+                        text-color="#94a3b8"
+                        active-text-color="#38bdf8"
+                        :default-active="activeTab"
+                        @select="handleMenuSelect"
+                        class="border-none mt-4">
+                    <el-menu-item index="market"><el-icon><Compass /></el-icon> 平台集市 (首页)</el-menu-item>
+                    <el-menu-item index="users" v-if="currentUser.role === 'ADMIN'"><el-icon><User /></el-icon> 用户审核管理</el-menu-item>
+                    <el-menu-item index="goods"><el-icon><Goods /></el-icon> 商品上架下架</el-menu-item>
+                    <el-menu-item index="orders"><el-icon><List /></el-icon> 订单管理</el-menu-item>
+                </el-menu>
+            </div>
+            <!-- 底部当前用户信息 -->
+            <div class="p-4 border-t border-slate-800 bg-slate-950 flex items-center justify-between">
+                <div>
+                    <div class="font-bold text-slate-200">{{ currentUser.username }}</div>
+                    <div class="text-xs text-sky-400">{{ currentUser.role === 'ADMIN' ? '超级管理员' : '普通用户' }}</div>
+                </div>
+                <el-button type="danger" size="small" @click="handleLogout" plain>退出</el-button>
+            </div>
+        </el-aside>
+
+        <!-- 主体内容区 -->
+        <el-container>
+            <el-header class="flex items-center justify-between px-6">
+                <h2 class="text-lg font-semibold text-slate-700">
+                    {{ tabTitle }}
+                </h2>
+                <div>
+                    <el-tag type="success" class="mr-2">在线</el-tag>
+                    <span class="text-slate-500 text-sm">欢迎您回来！</span>
+                </div>
+            </el-header>
+
+            <el-main class="p-6">
+                <!-- 1. 平台集市模块 (包含轮播图和商品展示) -->
+                <div v-if="activeTab === 'market'">
+                    <!-- 轮播图区域 -->
+                    <el-carousel :interval="4000" type="card" height="300px" class="mb-8 rounded-lg overflow-hidden">
+                        <el-carousel-item v-for="(item, index) in carouselItems" :key="index">
+                            <img :src="item.url" class="carousel-image" alt="banner">
+                            <div class="absolute bottom-0 left-0 right-0 bg-black/50 text-white p-4">
+                                <h3 class="font-bold text-lg">{{ item.title }}</h3>
+                            </div>
+                        </el-carousel-item>
+                    </el-carousel>
+
+                    <!-- 商品列表 -->
+                    <h3 class="text-xl font-bold text-slate-800 mb-6 flex items-center">
+                        <span class="w-1 h-6 bg-sky-500 rounded mr-2"></span> 热门在售二手商品
+                    </h3>
+                    <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-6">
+                        <el-card v-for="g in activeGoods" :key="g.id" :body-style="{ padding: '15px' }" class="hover:-translate-y-1 transition duration-300 shadow-sm">
+                            <div class="bg-slate-200 h-40 rounded mb-4 flex items-center justify-center text-slate-400 relative">
+                                <img v-if="g.imageUrl" :src="g.imageUrl" class="goods-image" alt="商品图片">
+                                <span v-else class="text-sm">暂无实物图</span>
+                                <!-- 仅商品发布者和管理员可编辑图片 -->
+                                <el-button
+                                        v-if="(currentUser.id === g.userId || currentUser.role === 'ADMIN') && !g.imageUrl"
+                                        type="text"
+                                        class="absolute bottom-2 right-2 text-sky-500"
+                                        @click="openImageUploadDialog(g)">
+                                    <el-icon><Upload /></el-icon> 上传图片
+                                </el-button>
+                            </div>
+                            <h4 class="font-bold text-slate-800 text-lg truncate">{{ g.title }}</h4>
+                            <p class="text-slate-500 text-sm h-12 overflow-hidden mt-1">{{ g.description }}</p>
+                            <div class="flex justify-between items-center mt-4 pt-4 border-t border-slate-100">
+                                <span class="text-red-500 font-bold text-xl">￥{{ g.price }}</span>
+                                <el-button type="primary" size="small" @click="openBuyDialog(g)">购买咨询</el-button>
+                            </div>
+                        </el-card>
+                    </div>
+                </div>
+
+                <!-- 2. 用户审核模块 (仅管理员可见) -->
+                <div v-if="activeTab === 'users'">
+                    <el-card>
+                        <el-table :data="users" style="width: 100%">
+                            <el-table-column prop="id" label="ID" width="80"></el-table-column>
+                            <el-table-column prop="username" label="用户名"></el-table-column>
+                            <el-table-column prop="role" label="角色">
+                                <template #default="scope">
+                                    <el-tag :type="scope.row.role === 'ADMIN' ? 'danger' : 'info'">{{ scope.row.role }}</el-tag>
+                                </template>
+                            </el-table-column>
+                            <el-table-column prop="status" label="审核状态">
+                                <template #default="scope">
+                                    <el-tag v-if="scope.row.status === 0" type="warning">待审核</el-tag>
+                                    <el-tag v-else-if="scope.row.status === 1" type="success">已通过</el-tag>
+                                    <el-tag v-else type="danger">已拒绝</el-tag>
+                                </template>
+                            </el-table-column>
+                            <el-table-column label="操作" width="220">
+                                <template #default="scope">
+                                    <div v-if="scope.row.status === 0 && scope.row.role !== 'ADMIN'">
+                                        <el-button size="small" type="success" @click="handleAudit(scope.row.id, 1)">通过</el-button>
+                                        <el-button size="small" type="danger" @click="handleAudit(scope.row.id, 2)">拒绝</el-button>
+                                    </div>
+                                    <span v-else class="text-slate-400 text-xs">无需操作</span>
+                                </template>
+                            </el-table-column>
+                        </el-table>
+                    </el-card>
+                </div>
+
+                <!-- 3. 商品管理模块 (增删改查、上下架) -->
+                <div v-if="activeTab === 'goods'">
+                    <div class="mb-4 flex justify-between">
+                        <el-button type="primary" @click="openAddGoodsDialog">发布新二手物品</el-button>
+                        <el-radio-group v-model="goodsFilter" @change="fetchGoodsList">
+                            <el-radio-button label="all">全部商品</el-radio-button>
+                            <el-radio-button label="active">仅上架</el-radio-button>
+                        </el-radio-group>
+                    </div>
+                    <el-card>
+                        <el-table :data="goods" style="width: 100%">
+                            <el-table-column prop="id" label="ID" width="80"></el-table-column>
+                            <el-table-column prop="title" label="名称"></el-table-column>
+                            <el-table-column prop="price" label="价格">
+                                <template #default="scope">￥{{ scope.row.price }}</template>
+                            </el-table-column>
+                            <el-table-column prop="status" label="状态">
+                                <template #default="scope">
+                                    <el-tag :type="scope.row.status === 1 ? 'success' : 'info'">
+                                        {{ scope.row.status === 1 ? '上架中' : '已下架/被预定' }}
+                                    </el-tag>
+                                </template>
+                            </el-table-column>
+                            <el-table-column label="操作" width="280">
+                                <template #default="scope">
+                                    <!-- 仅商品发布者和管理员可操作 -->
+                                    <template v-if="currentUser.id === scope.row.userId || currentUser.role === 'ADMIN'">
+                                        <el-button size="small" @click="openEditGoodsDialog(scope.row)">编辑</el-button>
+                                        <el-button size="small" :type="scope.row.status === 1 ? 'warning' : 'success'" @click="toggleGoodsStatus(scope.row)">
+                                            {{ scope.row.status === 1 ? '下架' : '上架' }}
+                                        </el-button>
+                                        <el-button size="small" type="danger" @click="deleteGoods(scope.row.id)">删除</el-button>
+                                    </template>
+                                    <span v-else class="text-slate-400 text-xs">无操作权限</span>
+                                </template>
+                            </el-table-column>
+                        </el-table>
+                    </el-card>
+                </div>
+
+                <!-- 4. 订单管理模块 -->
+                <div v-if="activeTab === 'orders'">
+                    <el-card>
+                        <el-table :data="filteredOrders" style="width: 100%">
+                            <el-table-column prop="id" label="订单号" width="100"></el-table-column>
+                            <el-table-column prop="goodsId" label="商品ID" width="100"></el-table-column>
+                            <el-table-column prop="buyerId" label="买家ID" width="100"></el-table-column>
+                            <el-table-column prop="price" label="成交价格">
+                                <template #default="scope">￥{{ scope.row.price }}</template>
+                            </el-table-column>
+                            <el-table-column prop="status" label="订单状态">
+                                <template #default="scope">
+                                    <el-tag v-if="scope.row.status === 0" type="warning">未付款</el-tag>
+                                    <el-tag v-else-if="scope.row.status === 1" type="primary">已付款</el-tag>
+                                    <el-tag v-else-if="scope.row.status === 2" type="info">已发货</el-tag>
+                                    <el-tag v-else-if="scope.row.status === 3" type="success">已完成</el-tag>
+                                    <el-tag v-else type="danger">已取消</el-tag>
+                                </template>
+                            </el-table-column>
+                            <el-table-column label="状态流转操作" width="280">
+                                <template #default="scope">
+                                    <div class="space-x-1">
+                                        <el-button v-if="scope.row.status === 0" size="small" type="success" @click="updateOrderStatus(scope.row.id, 1)">付款</el-button>
+                                        <el-button v-if="scope.row.status === 1" size="small" type="warning" @click="updateOrderStatus(scope.row.id, 2)">发货</el-button>
+                                        <el-button v-if="scope.row.status === 2" size="small" type="success" @click="updateOrderStatus(scope.row.id, 3)">收货完成</el-button>
+                                        <el-button v-if="scope.row.status === 0" size="small" type="danger" @click="updateOrderStatus(scope.row.id, 4)">取消</el-button>
+                                    </div>
+                                </template>
+                            </el-table-column>
+                        </el-table>
+                    </el-card>
+                </div>
+            </el-main>
+        </el-container>
+    </el-container>
+
+    <!-- ================= 各种弹出对话框 ================= -->
+
+    <!-- 商品发布/编辑弹窗 -->
+    <el-dialog :title="goodsForm.id ? '编辑物品' : '发布全新二手物品'" v-model="goodsDialogVisible" width="500px">
+        <el-form :model="goodsForm" label-position="top">
+            <el-form-item label="物品名称">
+                <el-input v-model="goodsForm.title" placeholder="请输入物品标题"></el-input>
+            </el-form-item>
+            <el-form-item label="详细描述">
+                <el-input v-model="goodsForm.description" type="textarea" rows="3" placeholder="描述物品的新旧程度，购入渠道等"></el-input>
+            </el-form-item>
+            <el-form-item label="价格 (元)">
+                <el-input-number v-model="goodsForm.price" :precision="2" :step="10" :min="0" class="w-full"></el-input-number>
+            </el-form-item>
+            <el-form-item label="实物图片">
+                <el-upload
+                        v-model:file-list="goodsImageList"
+                        action="#"
+                        :auto-upload="false"
+                        :on-change="handleGoodsImageChange"
+                        accept="image/*"
+                        list-type="picture-card">
+                    <el-icon><Plus /></el-icon>
+                    <template #file="{ file }">
+                        <img class="el-upload-list__item-thumbnail" :src="file.url" alt="" />
+                        <span class="el-upload-list__item-actions">
+                            <span class="el-upload-list__item-preview" @click="handlePictureCardPreview(file)">
+                                <el-icon><ZoomIn /></el-icon>
+                            </span>
+                            <span class="el-upload-list__item-delete" @click="handleDelete(file)">
+                                <el-icon><Delete /></el-icon>
+                            </span>
+                        </span>
+                    </template>
+                </el-upload>
+            </el-form-item>
+        </el-form>
+        <template #footer>
+            <el-button @click="goodsDialogVisible = false">取消</el-button>
+            <el-button type="primary" @click="saveGoods">确定提交</el-button>
+        </template>
+    </el-dialog>
+
+    <!-- 商品图片上传弹窗 (首页专用) -->
+    <el-dialog title="上传商品实物图片" v-model="imageUploadDialogVisible" width="400px">
+        <el-form label-position="top">
+            <el-form-item label="选择图片">
+                <el-upload
+                        v-model:file-list="imageUploadList"
+                        action="#"
+                        :auto-upload="false"
+                        :on-change="handleImageUploadChange"
+                        accept="image/*"
+                        list-type="picture-card">
+                    <el-icon><Plus /></el-icon>
+                </el-upload>
+            </el-form-item>
+        </el-form>
+        <template #footer>
+            <el-button @click="imageUploadDialogVisible = false">取消</el-button>
+            <el-button type="primary" @click="saveGoodsImage">确定上传</el-button>
+        </template>
+    </el-dialog>
+
+    <!-- 图片预览弹窗 -->
+    <el-dialog v-model="previewDialogVisible" title="图片预览" width="600px">
+        <img :src="previewImageUrl" class="w-full" alt="预览图片">
+    </el-dialog>
+
+    <!-- 商品详情、留言、购买咨询弹窗 -->
+    <el-dialog title="物品详情与留言咨询" v-model="buyDialogVisible" width="600px">
+        <div v-if="selectedGoods" class="space-y-4">
+            <div class="border-b pb-4">
+                <h3 class="text-xl font-bold text-slate-800">{{ selectedGoods.title }}</h3>
+                <p class="text-slate-500 mt-2">{{ selectedGoods.description }}</p>
+                <div class="text-red-500 text-2xl font-bold mt-3">售价：￥{{ selectedGoods.price }}</div>
+            </div>
+
+            <!-- 留言板 -->
+            <div>
+                <h4 class="font-bold text-slate-700 mb-2">咨询留言：</h4>
+                <div class="max-h-48 overflow-y-auto space-y-2 mb-4 bg-slate-50 p-3 rounded">
+                    <div v-if="messages.length === 0" class="text-slate-400 text-sm text-center py-4">暂无留言，快来提问吧</div>
+                    <div v-for="m in messages" :key="m.id" class="border-b border-slate-100 pb-2 flex justify-between items-start">
+                        <div>
+                            <span class="text-xs font-bold text-sky-600">用户 ID: {{ m.senderId }}：</span>
+                            <p class="text-sm text-slate-700 mt-1">{{ m.content }}</p>
+                        </div>
+                        <el-button v-if="currentUser.role === 'ADMIN' || currentUser.id === m.senderId"
+                                   type="text" class="text-red-500" @click="deleteMessage(m.id)">删除</el-button>
+                    </div>
+                </div>
+
+                <!-- 发送留言表单 -->
+                <div class="flex gap-2">
+                    <el-input v-model="newMessageContent" placeholder="向卖家提问咨询..." size="small"></el-input>
+                    <el-button type="primary" size="small" @click="submitMessage">提问</el-button>
+                </div>
+            </div>
+        </div>
+        <template #footer>
+            <el-button @click="buyDialogVisible = false">关闭</el-button>
+            <el-button type="success" @click="placeOrder">直接下单购买</el-button>
+        </template>
+    </el-dialog>
+</div>
+
+<!-- ================= 引入依赖脚本 ================= -->
+<script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+<script src="https://unpkg.com/element-plus"></script>
+<script src="https://unpkg.com/@element-plus/icons-vue"></script>
+<script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+
+<script>
+    const { createApp, ref, reactive, computed, onMounted } = Vue;
+
+    // 配置 Axios 统一后端地址
+    const api = axios.create({
+        baseURL: 'http://localhost:8090',
+        timeout: 5000
+    });
+
+    const app = createApp({
+        setup() {
+            // 登录与账户状态
+            const isLoggedIn = ref(false);
+            const isRegisterMode = ref(false);
+            const currentUser = ref(null);
+            const loginForm = reactive({ username: '', password: '' });
+
+            // 导航
+            const activeTab = ref('market');
+            const tabTitle = computed(() => {
+                const maps = {
+                    'market': '平台集市 (首页)',
+                    'users': '用户注册与审核管理',
+                    'goods': '我的/平台商品管理',
+                    'orders': '交易订单管理'
+                };
+                return maps[activeTab.value];
+            });
+
+            // 轮播图静态数据 (Unsplash 高清产品图，让界面更高端大气)
+            const carouselItems = ref([
+                { url: 'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=800&auto=format&fit=crop&q=60', title: '自用轻薄电子设备低价转让' },
+                { url: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&auto=format&fit=crop&q=60', title: '九成新高品质降噪耳机' },
+                { url: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=800&auto=format&fit=crop&q=60', title: '精选二手书籍，共享阅读温暖' }
+            ]);
+
+            // 数据列表状态
+            const users = ref([]);
+            const goods = ref([]);
+            const activeGoods = ref([]);
+            const orders = ref([]);
+            const goodsFilter = ref('all');
+
+            // 筛选后的订单（仅交易双方/管理员可见）
+            const filteredOrders = computed(() => {
+                //管理员：查看全部订单
+                if(currentUser.value.role === 'ADMIN'){
+                    return orders.value
+                }
+                //普通用户：买家ID=本人 或者 卖家ID=本人
+                return orders.value.filter(item=>{
+                    return item.buyerId === currentUser.value.id || item.sellerId === currentUser.value.id
+                })
+            })
+
+            // 商品表单状态
+            const goodsDialogVisible = ref(false);
+            const goodsForm = reactive({ id: null, title: '', description: '', price: 0, imageUrl: '' });
+            const goodsImageList = ref([]);
+
+            // 图片上传相关状态
+            const imageUploadDialogVisible = ref(false);
+            const imageUploadList = ref([]);
+            const previewDialogVisible = ref(false);
+            const previewImageUrl = ref('');
+            const currentUploadGoods = ref(null);
+
+            // 购买与留言咨询状态
+            const buyDialogVisible = ref(false);
+            const selectedGoods = ref(null);
+            const messages = ref([]);
+            const newMessageContent = ref('');
+
+            // ================= 登录及注册逻辑 =================
+
+            const handleLogin = async () => {
+                try {
+                    const res = await api.post('/user/login', loginForm);
+                    if (res.data.code === 200) {
+                        ElementPlus.ElMessage.success('登录成功！');
+                        currentUser.value = res.data.data;
+                        isLoggedIn.value = true;
+                        // 初始化数据加载
+                        initData();
+                    } else {
+                        ElementPlus.ElMessage.error(res.data.message);
+                    }
+                } catch (e) {
+                    ElementPlus.ElMessage.error('网络或服务器连接异常！');
+                }
+            };
+
+            const handleRegister = async () => {
+                try {
+                    const res = await api.post('/user/register', loginForm);
+                    if (res.data.code === 200) {
+                        ElementPlus.ElMessage.success(res.data.data); // 注册成功，待审核
+                        isRegisterMode.value = false;
+                    } else {
+                        ElementPlus.ElMessage.error(res.data.message);
+                    }
+                } catch (e) {
+                    ElementPlus.ElMessage.error('注册失败，网络连接异常');
+                }
+            };
+
+            const handleLogout = () => {
+                isLoggedIn.value = false;
+                currentUser.value = null;
+                loginForm.username = '';
+                loginForm.password = '';
+                ElementPlus.ElMessage.info('已成功安全退出');
+            };
+
+            // ================= 数据获取逻辑 =================
+
+            const initData = () => {
+                fetchActiveGoods();
+                fetchGoodsList();
+                if (currentUser.value.role === 'ADMIN') {
+                    fetchUsers();
+                }
+                fetchOrders();
+            };
+
+            const fetchUsers = async () => {
+                const res = await api.get('/user/list');
+                if (res.data.code === 200) users.value = res.data.data;
+            };
+
+            const fetchActiveGoods = async () => {
+                const res = await api.get('/goods/list/active');
+                if (res.data.code === 200) activeGoods.value = res.data.data;
+            };
+
+            const fetchGoodsList = async () => {
+                let url = goodsFilter.value === 'active' ? '/goods/list/active' : '/goods/list/all';
+                const res = await api.get(url);
+                if (res.data.code === 200) goods.value = res.data.data;
+            };
+
+            const fetchOrders = async () => {
+                const res = await api.get('/order/list');
+                console.log("后端返回全部订单：",res.data);
+                if (res.data.code === 200) {
+                    orders.value = res.data.data;
+                    console.log("前端orders数组：",orders.value);
+                    console.log("过滤后订单：",filteredOrders.value);
+                }
+            };
+            // ================= 管理操作逻辑 =================
+
+            // 1. 审核用户
+            const handleAudit = async (userId, status) => {
+                const res = await api.put(`/user/audit/${userId}?status=${status}`);
+                if (res.data.code === 200) {
+                    ElementPlus.ElMessage.success('审核处理成功');
+                    fetchUsers();
+                }
+            };
+
+            // 2. 商品发布、编辑与删除
+            const openAddGoodsDialog = () => {
+                goodsForm.id = null;
+                goodsForm.title = '';
+                goodsForm.description = '';
+                goodsForm.price = 0;
+                goodsForm.imageUrl = '';
+                goodsImageList.value = [];
+                goodsDialogVisible.value = true;
+            };
+
+            const openEditGoodsDialog = (row) => {
+                goodsForm.id = row.id;
+                goodsForm.title = row.title;
+                goodsForm.description = row.description;
+                goodsForm.price = row.price;
+                goodsForm.imageUrl = row.imageUrl || '';
+                goodsImageList.value = row.imageUrl ? [{ url: row.imageUrl }] : [];
+                goodsDialogVisible.value = true;
+            };
+
+            // 处理商品图片上传变更
+            const handleGoodsImageChange = (file) => {
+                if (file.raw) {
+                    const reader = new FileReader();
+                    reader.readAsDataURL(file.raw);
+                    reader.onload = (e) => {
+                        file.url = e.target.result;
+                        // 注释这一行：goodsForm.imageUrl = e.target.result;
+                    };
+                }
+            };
+
+            // 图片预览
+            const handlePictureCardPreview = (file) => {
+                previewImageUrl.value = file.url;
+                previewDialogVisible.value = true;
+            };
+
+            // 删除上传的图片
+            const handleDelete = (file) => {
+                const index = goodsImageList.value.findIndex(item => item.uid === file.uid);
+                if (index !== -1) {
+                    goodsImageList.value.splice(index, 1);
+                    goodsForm.imageUrl = '';
+                }
+            };
+
+            const saveGoods = async () => {
+                try {
+                    if(!currentUser.value?.id){
+                        ElementPlus.ElMessage.warning("请先登录账号！");
+                        return;
+                    }
+                    let res;
+                    //编辑时：不修改图片字段，imageUrl传空，后端不更新image_url
+                    const submitData = {
+                        id: goodsForm.id,
+                        title: goodsForm.title,
+                        description: goodsForm.description,
+                        price: goodsForm.price,
+                        imageUrl: "",
+                        userId: currentUser.value.id
+                    };
+                    if (!submitData.title) {
+                        ElementPlus.ElMessage.warning("请填写物品名称");
+                        return;
+                    }
+                    if (goodsForm.id) {
+                        res = await api.put('/goods/update', submitData);
+                    } else {
+                        res = await api.post('/goods/add', submitData);
+                    }
+
+                    if (res.data.code === 200) {
+                        ElementPlus.ElMessage.success('保存成功！');
+                        goodsDialogVisible.value = false;
+                        fetchGoodsList();
+                        fetchActiveGoods();
+                    } else {
+                        ElementPlus.ElMessage.error(res.data.message || "提交失败");
+                    }
+                } catch (err) {
+                    console.error("提交报错:",err);
+                    ElementPlus.ElMessage.error("接口请求异常，提交失败");
+                }
+            };
+
+            // 首页商品图片上传相关
+            const openImageUploadDialog = (goods) => {
+                currentUploadGoods.value = goods;
+                imageUploadList.value = [];
+                imageUploadDialogVisible.value = true;
+            };
+
+            const handleImageUploadChange = (file) => {
+                if (file.raw) {
+                    const reader = new FileReader();
+                    reader.readAsDataURL(file.raw);
+                    reader.onload = (e) => {
+                        file.url = e.target.result;
+                    };
+                }
+            };
+
+            const saveGoodsImage = async () => {
+                if (imageUploadList.value.length === 0) {
+                    ElementPlus.ElMessage.warning('请选择要上传的图片');
+                    return;
+                }
+                try {
+                    //拿到预览图片base64
+                    const imageUrl = imageUploadList.value[0].url;
+                    //调用商品更新接口，修改对应商品image_url
+                    const res = await api.put('/goods/update', {
+                        id: currentUploadGoods.value.id,
+                        imageUrl: imageUrl,
+                        userId: currentUser.value.id //权限校验：只有本人/管理员可改
+                    });
+                    if (res.data.code === 200) {
+                        ElementPlus.ElMessage.success('图片上传成功！');
+                        imageUploadDialogVisible.value = false;
+                        //【关键】刷新首页商品+商品管理列表，页面立刻刷新图片
+                        fetchActiveGoods();
+                        fetchGoodsList();
+                    }
+                } catch (e) {
+                    console.error(e);
+                    ElementPlus.ElMessage.error('图片上传失败，接口异常');
+                }
+            };
+
+            const toggleGoodsStatus = async (row) => {
+                // 仅商品发布者和管理员可修改状态
+                if (currentUser.value.id !== row.userId && currentUser.value.role !== 'ADMIN') {
+                    ElementPlus.ElMessage.warning('您只能修改自己发布的商品状态');
+                    return;
+                }
+                const targetStatus = row.status === 1 ? 0 : 1;
+                const res = await api.put(`/goods/status/${row.id}?status=${targetStatus}`);
+                if (res.data.code === 200) {
+                    ElementPlus.ElMessage.success('物品上/下架状态修改成功');
+                    fetchGoodsList();
+                    fetchActiveGoods();
+                }
+            };
+
+            const deleteGoods = async (id) => {
+                // 先获取商品信息，验证权限
+                const goodsItem = goods.value.find(item => item.id === id);
+                if (goodsItem && currentUser.value.id !== goodsItem.userId && currentUser.value.role !== 'ADMIN') {
+                    ElementPlus.ElMessage.warning('您只能删除自己发布的商品');
+                    return;
+                }
+
+                ElementPlus.ElMessageBox.confirm('确认要删除该二手物品吗？', '系统警告', {
+                    confirmButtonText: '确定',
+                    cancelButtonText: '取消',
+                    type: 'warning'
+                }).then(async () => {
+                    const res = await api.delete(`/goods/delete/${id}`);
+                    if (res.data.code === 200) {
+                        ElementPlus.ElMessage.success('删除物品成功');
+                        fetchGoodsList();
+                        fetchActiveGoods();
+                    }
+                });
+            };
+
+            // 3. 订单流程逻辑
+            const openBuyDialog = async (g) => {
+                selectedGoods.value = g;
+                buyDialogVisible.value = true;
+                newMessageContent.value = '';
+                fetchMessages(g.id);
+            };
+
+            const placeOrder = async () => {
+                ElementPlus.ElMessageBox.confirm(`确认购买「${selectedGoods.value.title}」吗？`, '交易确认', {
+                    confirmButtonText: '是的，我要买',
+                    cancelButtonText: '我再想想'
+                }).then(async () => {
+                    // 重点：必须带上 buyerId
+                    const res = await api.post('/order/create', {
+                        goodsId: selectedGoods.value.id,
+                        buyerId: currentUser.value.id   // 这一行必须有！！！
+                    });
+                    if (res.data.code === 200) {
+                        ElementPlus.ElNotification({
+                            title: '下单成功！',
+                            message: '请去订单管理查看！',
+                            type: 'success'
+                        });
+                        buyDialogVisible.value = false;
+                        fetchOrders(); // 刷新订单
+                    } else {
+                        ElementPlus.ElMessage.error(res.data.message);
+                    }
+                });
+            };
+
+            const updateOrderStatus = async (orderId, status) => {
+                const res = await api.put(`/order/status/${orderId}?status=${status}`);
+                if (res.data.code === 200) {
+                    ElementPlus.ElMessage.success('订单状态变更成功');
+                    fetchOrders();
+                }
+            };
+
+            // 4. 留言系统逻辑
+            const fetchMessages = async (goodsId) => {
+                const res = await api.get(`/message/goods/${goodsId}`);
+                if (res.data.code === 200) messages.value = res.data.data;
+            };
+
+            const submitMessage = async () => {
+                if (!newMessageContent.value.trim()) return;
+                const res = await api.post('/message/add', {
+                    goodsId: selectedGoods.value.id,
+                    senderId: currentUser.value.id,
+                    content: newMessageContent.value
+                });
+                if (res.data.code === 200) {
+                    ElementPlus.ElMessage.success('留言咨询发表成功');
+                    newMessageContent.value = '';
+                    fetchMessages(selectedGoods.value.id);
+                }
+            };
+
+            const deleteMessage = async (id) => {
+                const res = await api.delete(`/message/delete/${id}`);
+                if (res.data.code === 200) {
+                    ElementPlus.ElMessage.success('留言已删除');
+                    fetchMessages(selectedGoods.value.id);
+                }
+            };
+
+            const handleMenuSelect = (index) => {
+                activeTab.value = index;
+            };
+
+            return {
+                isLoggedIn,
+                isRegisterMode,
+                currentUser,
+                loginForm,
+                activeTab,
+                tabTitle,
+                carouselItems,
+                users,
+                goods,
+                activeGoods,
+                orders,
+                filteredOrders,
+                goodsFilter,
+                goodsDialogVisible,
+                goodsForm,
+                goodsImageList,
+                buyDialogVisible,
+                selectedGoods,
+                messages,
+                newMessageContent,
+                imageUploadDialogVisible,
+                imageUploadList,
+                previewDialogVisible,
+                previewImageUrl,
+                handleLogin,
+                handleRegister,
+                handleLogout,
+                handleMenuSelect,
+                handleAudit,
+                fetchGoodsList,
+                openAddGoodsDialog,
+                openEditGoodsDialog,
+                handleGoodsImageChange,
+                handlePictureCardPreview,
+                handleDelete,
+                saveGoods,
+                openImageUploadDialog,
+                handleImageUploadChange,
+                saveGoodsImage,
+                toggleGoodsStatus,
+                deleteGoods,
+                openBuyDialog,
+                placeOrder,
+                updateOrderStatus,
+                submitMessage,
+                deleteMessage
+            }
+        }
+    });
+
+    // 引入 Element Plus 的内置 Icon 组件并激活
+    app.use(ElementPlus);
+    app.component('Compass', ElementPlusIconsVue.Compass);
+    app.component('User', ElementPlusIconsVue.User);
+    app.component('Goods', ElementPlusIconsVue.Goods);
+    app.component('List', ElementPlusIconsVue.List);
+    app.component('Upload', ElementPlusIconsVue.Upload);
+    app.component('Plus', ElementPlusIconsVue.Plus);
+    app.component('ZoomIn', ElementPlusIconsVue.ZoomIn);
+    app.component('Delete', ElementPlusIconsVue.Delete);
+    app.mount('#app');
+</script>
+</body>
+</html>
